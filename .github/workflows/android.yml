@@ -13,6 +13,7 @@ on:
       - 'icon.svg'
       - 'package.json'
       - 'capacitor.config.json'
+      - 'android-native/**'
       - '.github/workflows/android.yml'
 
 permissions:
@@ -45,14 +46,22 @@ jobs:
         run: |
           mkdir -p android/app/src/main/java/com/parawolf/app
           cp android-native/OverlayService.kt android/app/src/main/java/com/parawolf/app/
+          cp android-native/ScreenCaptureService.kt android/app/src/main/java/com/parawolf/app/
           cp android-native/ParaWolfPlugin.kt android/app/src/main/java/com/parawolf/app/
           cp android-native/MainActivity.kt android/app/src/main/java/com/parawolf/app/
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
-          s = s.replace("<application", '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <application', 1)
-          s = s.replace("</application>", '    <service android:name="com.parawolf.app.OverlayService" android:exported="false" />\n    </application>', 1)
+          permissions = '''    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+          '''
+          s = s.replace("<application", permissions + "\n    <application", 1)
+          services = '''        <service android:name="com.parawolf.app.OverlayService" android:exported="false" />
+                  <service android:name="com.parawolf.app.ScreenCaptureService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+              '''
+          s = s.replace("</application>", services + "\n    </application>", 1)
           p.write_text(s)
           PY
       - name: Sync web app
