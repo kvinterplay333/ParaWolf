@@ -3,6 +3,12 @@
 <body><main class="app">
 <header><div class="brand"><div class="logo">🐺</div><div><h1>ParaWolf</h1><p>Решатель филвордов</p></div></div><button id="overlayEnable" class="secondary">Включить окно поверх игры</button></header>
 <section class="panel">
+<h2>Демонстрация экрана</h2>
+<p class="hint">Разреши ParaWolf отображаться поверх других приложений. Затем нажми «Начать» и подтверди системный запрос Android. Остановить захват можно кнопкой ниже.</p>
+<div class="actions"><button id="screenStart" class="primary">Начать</button><button id="screenStop" class="secondary">Остановить</button></div>
+<div id="shareStatus" class="status" aria-live="polite">Демонстрация не запущена.</div>
+</section>
+<section class="panel">
 <h2>1. Добавь фото филворда</h2><p class="hint">Сфотографируй страницу или выбери готовое изображение. Лучше, чтобы сетка была ровной и хорошо освещённой.</p>
 <label class="upload" for="photo"><span class="upload-icon">📷</span><strong>Сделать фото или выбрать файл</strong><small>JPG, PNG, WEBP</small></label><input id="photo" type="file" accept="image/*" capture="environment" hidden>
 <img id="preview" alt="Предпросмотр фото" hidden>
