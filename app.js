@@ -1,9 +1,22 @@
 const $=s=>document.querySelector(s);let mode='mark',lastFound=[],photoUrl='';
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));mode=b.dataset.mode;render(lastFound)}));
 $('#photo').addEventListener('change',e=>{const file=e.target.files[0];if(!file)return;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=URL.createObjectURL(file);$('#preview').src=photoUrl;$('#preview').hidden=false;$('#recognize').disabled=false;$('#ocrStatus').textContent='Фото загружено. Нажми «Распознать буквы на фото».'});
-const nativeOverlay=()=>window.Capacitor?.Plugins?.ParaWolfOverlay;
-$('#overlayEnable')?.addEventListener('click',async()=>{try{const p=nativeOverlay();if(!p)throw new Error('Функция доступна в Android APK.');await p.enableOverlay();$('#shareStatus').textContent='Окно включено. Теперь нажми «Начать» для системного запроса демонстрации экрана.';}catch(e){$('#shareStatus').textContent=e.message||'Не удалось включить окно.'}});
-$('#screenStart')?.addEventListener('click',async()=>{try{const p=nativeOverlay();if(!p)throw new Error('Демонстрация экрана доступна в Android APK.');$('#shareStatus').textContent='Ожидаю подтверждение Android…';await p.startScreenCapture();$('#shareStatus').textContent='Демонстрация экрана запущена. Android показывает системный индикатор захвата.';}catch(e){$('#shareStatus').textContent=e.message||'Демонстрация не запущена.'}});
+const nativeOverlay=()=>{
+  const cap=window.Capacitor;
+  if(!cap || cap.getPlatform?.()!=='android' || !cap.isNativePlatform?.()) return null;
+  return cap.Plugins?.ParaWolfOverlay || null;
+};
+function nativeUnavailable(){
+  return 'Системный запрос Android недоступен в версии сайта/PWA. Нужен установленный APK ParaWolf с нативным Android-плагином.';
+}
+window.addEventListener('DOMContentLoaded',()=>{
+  if(!nativeOverlay()){
+    const status=$('#shareStatus');
+    if(status) status.textContent=nativeUnavailable();
+  }
+});
+$('#overlayEnable')?.addEventListener('click',async()=>{try{const p=nativeOverlay();if(!p)throw new Error(nativeUnavailable());await p.enableOverlay();$('#shareStatus').textContent='Окно включено. Теперь нажми «Начать» для системного запроса демонстрации экрана.';}catch(e){$('#shareStatus').textContent=e.message||'Не удалось включить окно.'}});
+$('#screenStart')?.addEventListener('click',async()=>{try{const p=nativeOverlay();if(!p)throw new Error(nativeUnavailable());$('#shareStatus').textContent='Ожидаю подтверждение Android…';await p.startScreenCapture();$('#shareStatus').textContent='Демонстрация экрана запущена. Android показывает системный индикатор захвата.';}catch(e){$('#shareStatus').textContent=e.message||'Демонстрация не запущена.'}});
 $('#screenStop')?.addEventListener('click',async()=>{try{await nativeOverlay()?.stopScreenCapture();$('#shareStatus').textContent='Демонстрация остановлена.';}catch(e){$('#shareStatus').textContent=e.message||'Не удалось остановить.'}});
 function normalize(s){return s.toLocaleUpperCase('ru-RU').replace(/Ё/g,'Е').replace(/[^А-ЯA-Z0-9]/g,'')}
 function parseGrid(s){return s.trim().split(/
