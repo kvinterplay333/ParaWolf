@@ -9,6 +9,8 @@ on:
       - 'index.html'
       - 'style.css'
       - 'manifest.json'
+      - 'sw.js'
+      - 'icon.svg'
       - 'package.json'
       - 'capacitor.config.json'
       - '.github/workflows/android.yml'
@@ -33,6 +35,10 @@ jobs:
           java-version: '17'
       - name: Install Capacitor
         run: npm install
+      - name: Prepare web assets
+        run: |
+          mkdir -p www
+          cp index.html app.js style.css manifest.json sw.js icon.svg www/
       - name: Generate Android project
         run: npx cap add android
       - name: Sync web app
