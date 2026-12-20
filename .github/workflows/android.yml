@@ -51,8 +51,8 @@ jobs:
           from pathlib import Path
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
-          s = s.replace("<application", '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\\n    <application', 1)
-          s = s.replace("</application>", '    <service android:name="com.parawolf.app.OverlayService" android:exported="false" />\\n    </application>', 1)
+          s = s.replace("<application", '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\n    <application', 1)
+          s = s.replace("</application>", '    <service android:name="com.parawolf.app.OverlayService" android:exported="false" />\n    </application>', 1)
           p.write_text(s)
           PY
       - name: Sync web app
