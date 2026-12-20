@@ -41,6 +41,20 @@ jobs:
           cp index.html app.js style.css manifest.json sw.js icon.svg www/
       - name: Generate Android project
         run: npx cap add android
+      - name: Install ParaWolf native overlay
+        run: |
+          mkdir -p android/app/src/main/java/com/parawolf/app
+          cp android-native/OverlayService.kt android/app/src/main/java/com/parawolf/app/
+          cp android-native/ParaWolfPlugin.kt android/app/src/main/java/com/parawolf/app/
+          cp android-native/MainActivity.kt android/app/src/main/java/com/parawolf/app/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s = s.replace("<application", '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />\\n    <application', 1)
+          s = s.replace("</application>", '    <service android:name="com.parawolf.app.OverlayService" android:exported="false" />\\n    </application>', 1)
+          p.write_text(s)
+          PY
       - name: Sync web app
         run: npx cap sync android
       - name: Build debug APK
