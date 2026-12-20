@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#111827"><meta name="description" content="ParaWolf — решатель филвордов"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="style.css"><title>ParaWolf</title></head>
+<body><main class="app">
+<header><div class="brand"><div class="logo">🐺</div><div><h1>ParaWolf</h1><p>Умный решатель филвордов</p></div></div><span class="tag">ANDROID</span></header>
+<section class="panel">
+<div class="tabs"><button class="tab active" data-mode="mark">Обвести ответы</button><button class="tab" data-mode="list">Список слов</button></div>
+<label class="field-title" for="grid">Буквы филворда</label><p class="hint">Вводи строки сетки. Буквы в строке можно писать слитно.</p>
+<textarea id="grid" rows="6" spellcheck="false" autocapitalize="characters" placeholder="К О Т Д О М&#10;А Р Е К А С&#10;Л И С А Т Ь"></textarea>
+<label class="field-title" for="words">Слова, которые нужно найти</label><textarea id="words" rows="3" placeholder="КОТ, ДОМ, РЕКА, ЛИСА"></textarea>
+<div class="actions"><button id="solve" class="primary">Найти слова</button><button id="sample" class="secondary">Пример</button></div>
+<div id="status" class="status" aria-live="polite">Вставь сетку и список слов, затем нажми «Найти слова».</div>
+</section>
+<section class="panel results"><div class="result-head"><h2>Результат</h2><span id="count" class="count">0 найдено</span></div><div id="board" class="board-wrap"><div class="empty">Здесь появится решённый филворд</div></div><div id="found" class="found"></div><button id="copy" class="secondary full" hidden>Скопировать найденные слова</button></section>
+<footer>ParaWolf · Работает прямо на устройстве</footer></main><script src="app.js"></script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js');</script></body></html>
