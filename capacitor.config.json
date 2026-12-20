@@ -1,0 +1,6 @@
+{
+  "appId": "com.parawolf.app",
+  "appName": "ParaWolf",
+  "webDir": ".",
+  "bundledWebRuntime": false
+}
