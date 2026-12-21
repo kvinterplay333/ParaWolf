@@ -30,8 +30,12 @@ class ParaWolfPlugin : Plugin() {
     }
     @PluginMethod fun startScreenCapture(call: PluginCall) {
         val words = call.getArray("words")?.toList<String>() ?: emptyList()
-        if (words.isEmpty()) { call.reject("Сначала введи слова, которые нужно найти"); return }
-        context.getSharedPreferences("parawolf", 0).edit().putString("words", words.joinToString(" ")).apply()
+        val autoWords = call.getBoolean("autoWords") ?: false
+        if (words.isEmpty() && !autoWords) { call.reject("Введи слова или включи автопоиск по словарю"); return }
+        context.getSharedPreferences("parawolf", 0).edit()
+            .putString("words", words.joinToString(" "))
+            .putBoolean("autoWords", autoWords)
+            .apply()
         if (ScreenCaptureService.active) { call.resolve(); return }
         if (!Settings.canDrawOverlays(context)) { call.reject("Сначала включи окно поверх игры"); return }
         try {
