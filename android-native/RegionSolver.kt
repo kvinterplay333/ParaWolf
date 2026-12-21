@@ -19,7 +19,7 @@ object RegionSolver {
     private fun normalize(s: String) = s.uppercase(java.util.Locale.ROOT).replace('Ё','Е').filter { it in 'А'..'Я' || it in 'A'..'Z' }
     private fun median(values: List<Float>): Float = values.sorted()[values.size / 2]
 
-    fun solve(context: Context, bitmap: Bitmap, words: List<String>): Result {
+    fun solve(context: Context, bitmap: Bitmap, words: List<String>, autoWords: Boolean = false): Result {
         val root = File(context.filesDir, "ocr-v1")
         val dir = File(root, "tessdata").apply { mkdirs() }
         for (lang in listOf("rus", "eng")) {
@@ -36,7 +36,7 @@ object RegionSolver {
         val letters = mutableListOf<Letter>()
         try {
             val joined = words.joinToString("").uppercase(java.util.Locale.ROOT)
-            val language = if (joined.any { it in 'А'..'Я' || it == 'Ё' } && !joined.any { it in 'A'..'Z' }) "rus" else if (joined.any { it in 'A'..'Z' } && !joined.any { it in 'А'..'Я' || it == 'Ё' }) "eng" else "rus+eng"
+            val language = if (autoWords && words.isEmpty()) "rus+eng" else if (joined.any { it in 'А'..'Я' || it == 'Ё' } && !joined.any { it in 'A'..'Z' }) "rus" else if (joined.any { it in 'A'..'Z' } && !joined.any { it in 'А'..'Я' || it == 'Ё' }) "eng" else "rus+eng"
             check(api.init(root.absolutePath, language, TessBaseAPI.OEM_LSTM_ONLY)) { "Не удалось запустить OCR" }
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
             api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯABCDEFGHIJKLMNOPQRSTUVWXYZ")
@@ -55,11 +55,28 @@ object RegionSolver {
                 } finally { iterator.delete() }
             }
         } finally { api.recycle() }
-        return find(letters, words)
+        val candidates = if (autoWords && words.isEmpty()) loadDictionary(context, letters) else words
+        return find(letters, candidates, autoWords && words.isEmpty())
+    }
+
+    private fun loadDictionary(context: Context, letters: List<Letter>): List<String> {
+        val words = LinkedHashSet<String>()
+        if (letters.any { it.char in 'А'..'Я' }) {
+            context.assets.open("wordlists/ru.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { raw -> normalize(raw).takeIf { it.length in 3..40 }?.let(words::add) }
+            }
+        }
+        if (letters.any { it.char in 'A'..'Z' }) {
+            context.assets.open("wordlists/en.txt").bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.forEach { raw -> normalize(raw).takeIf { it.length in 3..40 }?.let(words::add) }
+            }
+        }
+        check(words.isNotEmpty()) { "Не удалось определить язык сетки для автопоиска." }
+        return words.toList()
     }
 
     // Geometrically cluster symbol centers rather than assuming OCR returns ordered lines.
-    fun find(letters: List<Letter>, words: List<String>): Result {
+    fun find(letters: List<Letter>, words: List<String>, autoSearch: Boolean = false): Result {
         require(letters.size >= 9) { "Мало букв. Выдели только поле целиком." }
         val height = median(letters.map { it.box.height().toFloat() })
         val usable = letters.filter { it.box.height() >= height * .45f && it.box.height() <= height * 2f }
@@ -100,18 +117,41 @@ object RegionSolver {
         }
         val dirs = listOf(-1 to -1,-1 to 0,-1 to 1,0 to -1,0 to 1,1 to -1,1 to 0,1 to 1)
         val matches = mutableListOf<Match>()
-        for (raw in words.map(::normalize).filter { it.length >= 2 }.distinct()) {
-            var match: List<Rect>? = null
-            search@ for (y in grid.indices) for (x in columns.indices) for ((vy,vx) in dirs) {
+        if (autoSearch) {
+            val dictionary = words.map(::normalize).filter { it.length in 3..40 }.toHashSet()
+            val found = LinkedHashMap<String, List<Rect>>()
+            val maxLength = max(grid.size, commonWidth)
+            for (y in grid.indices) for (x in columns.indices) for ((vy, vx) in dirs) {
+                val candidate = StringBuilder()
                 val boxes = mutableListOf<Rect>()
-                for (i in raw.indices) {
-                    val letter = grid.getOrNull(y + vy*i)?.getOrNull(x + vx*i)
-                    if (letter == null || letter.char != raw[i]) break
+                for (i in 0 until maxLength) {
+                    val letter = grid.getOrNull(y + vy * i)?.getOrNull(x + vx * i) ?: break
+                    candidate.append(letter.char)
                     boxes.add(letter.box)
+                    if (candidate.length >= 3) {
+                        val word = candidate.toString()
+                        if (dictionary.contains(word) && !found.containsKey(word)) found[word] = boxes.toList()
+                    }
                 }
-                if (boxes.size == raw.length) { match = boxes; break@search }
             }
-            match?.let { matches.add(Match(raw, it)) }
+            val ordered = found.entries.sortedWith(
+                compareByDescending<Map.Entry<String, List<Rect>>> { it.key.length }.thenBy { it.key }
+            )
+            for (entry in ordered) matches.add(Match(entry.key, entry.value))
+        } else {
+            for (raw in words.map(::normalize).filter { it.length >= 2 }.distinct()) {
+                var match: List<Rect>? = null
+                search@ for (y in grid.indices) for (x in columns.indices) for ((vy, vx) in dirs) {
+                    val boxes = mutableListOf<Rect>()
+                    for (i in raw.indices) {
+                        val letter = grid.getOrNull(y + vy * i)?.getOrNull(x + vx * i)
+                        if (letter == null || letter.char != raw[i]) break
+                        boxes.add(letter.box)
+                    }
+                    if (boxes.size == raw.length) { match = boxes; break@search }
+                }
+                match?.let { matches.add(Match(raw, it)) }
+            }
         }
         return Result(matches, grid.size, commonWidth)
     }
