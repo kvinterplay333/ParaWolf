@@ -154,15 +154,17 @@ class OverlayService : Service() {
     }
 
     private fun analyze(area: Rect, sw: Int, sh: Int) {
-        val words = getSharedPreferences("parawolf",0).getString("words","").orEmpty().split(Regex("[\\s,;]+")).filter { it.isNotBlank() }
-        if (words.isEmpty()) { bubble?.visibility=View.VISIBLE; status("Введи слова в ParaWolf"); return }
+        val prefs = getSharedPreferences("parawolf",0)
+        val words = prefs.getString("words","").orEmpty().split(Regex("[\\s,;]+")).filter { it.isNotBlank() }
+        val autoWords = prefs.getBoolean("autoWords", false)
+        if (words.isEmpty() && !autoWords) { bubble?.visibility=View.VISIBLE; status("Введи слова или включи автопоиск в ParaWolf"); return }
         capturing=true
         ScreenCaptureService.requestRegion(area, sw, sh) { bitmap, error ->
             if (destroyed) { bitmap?.recycle(); return@requestRegion }
             if (bitmap == null) { capturing=false; bubble?.visibility=View.VISIBLE; status(error ?: "Нет кадра"); return@requestRegion }
             bubble?.text="OCR…"; bubble?.visibility=View.VISIBLE
             worker.execute {
-                val result = runCatching { RegionSolver.solve(applicationContext, bitmap, words) }
+                val result = runCatching { RegionSolver.solve(applicationContext, bitmap, words, autoWords) }
                 bitmap.recycle()
                 main.post {
                     if (destroyed || !ScreenCaptureService.active) return@post
@@ -170,7 +172,7 @@ class OverlayService : Service() {
                     result.onSuccess { found ->
                         if (screenSize() != (sw to sh)) { status("Экран повернулся. Выдели поле снова."); return@onSuccess }
                         drawMatches(area,found)
-                        status("Найдено "+found.matches.size+" из "+words.distinct().size)
+                        status(if (autoWords && words.isEmpty()) "Автопоиск: найдено "+found.matches.size+" слов" else "Найдено "+found.matches.size+" из "+words.distinct().size)
                     }.onFailure { status(it.message ?: "Не удалось распознать область") }
                 }
             }
@@ -184,8 +186,8 @@ class OverlayService : Service() {
     }
 
     private fun drawMatches(area: Rect, result: RegionSolver.Result) {
-        if (result.matches.isEmpty()) return
         removeHighlights()
+        if (result.matches.isEmpty()) return
         val colors=intArrayOf(0xff32d583.toInt(),0xff60a5fa.toInt(),0xfffbbf24.toInt(),0xffe879f9.toInt(),0xfffb7185.toInt())
         val v=object : View(this) {
             private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
