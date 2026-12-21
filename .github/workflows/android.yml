@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'app.js'
+      - 'wordlists/**'
       - 'index.html'
       - 'style.css'
       - 'manifest.json'
@@ -42,6 +43,8 @@ jobs:
           node --check sw.js
           mkdir -p www
           cp index.html app.js style.css manifest.json sw.js icon.svg www/
+          mkdir -p www/wordlists
+          cp wordlists/ru.txt wordlists/en.txt www/wordlists/
           mkdir -p www/ocr
           cp node_modules/tesseract.js/dist/{tesseract.min.js,worker.min.js} www/ocr/
           cp -r node_modules/tesseract.js-core www/ocr/core
@@ -59,6 +62,8 @@ jobs:
           printf '\nallprojects { repositories { maven { url "https://jitpack.io" } } }\n' >> android/build.gradle
           printf '\ndependencies { implementation "com.github.adaptech-cz.Tesseract4Android:tesseract4android:4.8.0" }\n' >> android/app/build.gradle
           mkdir -p android/app/src/main/assets/tessdata
+          mkdir -p android/app/src/main/assets/wordlists
+          cp wordlists/ru.txt wordlists/en.txt android/app/src/main/assets/wordlists/
           for lang in rus eng; do
             curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata" -o android/app/src/main/assets/tessdata/${lang}.traineddata
           done
