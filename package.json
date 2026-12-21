@@ -1,6 +1,6 @@
 {
   "name": "parawolf",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "ParaWolf word-search solver",
   "scripts": {
@@ -9,7 +9,8 @@
   },
   "dependencies": {
     "@capacitor/android": "6.2.1",
-    "@capacitor/core": "6.2.1"
+    "@capacitor/core": "6.2.1",
+    "tesseract.js": "5.1.1"
   },
   "devDependencies": {
     "@capacitor/cli": "6.2.1"

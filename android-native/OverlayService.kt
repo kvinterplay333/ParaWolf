@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.IBinder
+import android.provider.Settings
+import android.view.View
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.LinearLayout
@@ -16,17 +18,19 @@ class OverlayService : Service() {
     private var bubble: TextView? = null
     private var panel: LinearLayout? = null
     private var panelParams: WindowManager.LayoutParams? = null
+    private var capturing = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         when (intent?.action) {
             "SHOW_WORDS" -> showWords(intent.getStringArrayListExtra("words") ?: arrayListOf())
             "HIDE_PANEL" -> removePanel()
             else -> showBubble()
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun params(w: Int, h: Int, gravity: Int, x: Int, y: Int) =
@@ -44,16 +48,31 @@ class OverlayService : Service() {
             setBackgroundColor(0xDD303F70.toInt())
             setPadding(18, 12, 18, 12)
             setOnClickListener {
-                val launch = packageManager.getLaunchIntentForPackage(packageName)
-                launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                if (launch != null) startActivity(launch)
+                if (capturing) return@setOnClickListener
+                if (ScreenCaptureService.active) {
+                    capturing = true
+                    removePanel()
+                    bubble?.visibility = View.INVISIBLE
+                    ScreenCaptureService.requestSnapshot {
+                        capturing = false
+                        bubble?.visibility = View.VISIBLE
+                        openApp()
+                    }
+                } else openApp()
             }
         }
         bubble = v
         wm.addView(v, params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END, 12, 90))
     }
 
+    private fun openApp() {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (launch != null) startActivity(launch)
+    }
+
     private fun showWords(words: ArrayList<String>) {
+        showBubble()
         removePanel()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -67,8 +86,13 @@ class OverlayService : Service() {
             typeface = Typeface.DEFAULT_BOLD
         }
         box.addView(title)
+        val close = TextView(this).apply {
+            text = "Скрыть ×"; setTextColor(Color.WHITE); setPadding(0, 8, 0, 8)
+            setOnClickListener { removePanel() }
+        }
+        box.addView(close)
         val palette = intArrayOf(0xFF75D9FF.toInt(),0xFF8FE3B0.toInt(),0xFFFFD166.toInt(),0xFFFF91C8.toInt(),0xFFB7A1FF.toInt(),0xFFFF9F78.toInt())
-        words.take(30).forEachIndexed { i, word ->
+        words.take(12).forEachIndexed { i, word ->
             box.addView(TextView(this).apply {
                 text = "●  $word"
                 textSize = 16f

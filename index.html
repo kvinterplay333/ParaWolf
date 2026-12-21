@@ -4,8 +4,9 @@
 <header><div class="brand"><div class="logo">🐺</div><div><h1>ParaWolf</h1><p>Решатель филвордов</p></div></div><button id="overlayEnable" class="secondary">Включить окно поверх игры</button></header>
 <section class="panel">
 <h2>Демонстрация экрана</h2>
-<p class="hint">Разреши ParaWolf отображаться поверх других приложений. Затем нажми «Начать» и подтверди системный запрос Android. Остановить захват можно кнопкой ниже.</p>
+<p class="hint">Введи слова из задания, разреши окно поверх приложений и нажми «Начать». Подтверди системный запрос Android, открой игру и нажми плавающую лупу. ParaWolf распознает кадр и покажет найденные слова.</p>
 <div class="actions"><button id="screenStart" class="primary">Начать</button><button id="screenStop" class="secondary">Остановить</button></div>
+<button id="returnGame" class="secondary full" hidden>Вернуться к игре</button>
 <div id="shareStatus" class="status" aria-live="polite">Демонстрация не запущена.</div>
 </section>
 <section class="panel">
@@ -24,4 +25,4 @@
 </section>
 <section class="panel results"><div class="result-head"><h2>Результат</h2><span id="count" class="count">0 найдено</span></div><div id="board" class="board-wrap"><div class="empty">Здесь появится решённый филворд</div></div><div id="found" class="found"></div><button id="copy" class="secondary full" hidden>Скопировать найденные слова</button></section>
 <footer>ParaWolf · Для Android · Данные фото не отправляются на сервер</footer></main>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="./app.js"></script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js');</script></body></html>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="./app.js"></script><script>if('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js');</script></body></html>

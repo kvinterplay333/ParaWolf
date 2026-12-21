@@ -39,8 +39,13 @@ jobs:
       - name: Prepare web assets
         run: |
           node --check app.js
+          node --check sw.js
           mkdir -p www
           cp index.html app.js style.css manifest.json sw.js icon.svg www/
+          mkdir -p www/ocr
+          cp node_modules/tesseract.js/dist/{tesseract.min.js,worker.min.js} www/ocr/
+          cp -r node_modules/tesseract.js-core www/ocr/core
+          sed -i 's|https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js|./ocr/tesseract.min.js|' www/index.html
       - name: Generate Android project
         run: npx cap add android
       - name: Install ParaWolf native overlay
@@ -48,6 +53,9 @@ jobs:
           # Capacitor generates a Java project; enable Kotlin and remove duplicate activity.
           sed -i '/apply plugin: .com.android.application./a apply plugin: "org.jetbrains.kotlin.android"' android/app/build.gradle
           sed -i '/classpath .*com.android.tools.build:gradle/a\        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22"' android/build.gradle
+          grep -q 'org.jetbrains.kotlin.android' android/app/build.gradle
+          grep -q 'kotlin-gradle-plugin' android/build.gradle
+          printf '\nandroid { kotlinOptions { jvmTarget = "17" }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 } }\n' >> android/app/build.gradle
           rm -f android/app/src/main/java/com/parawolf/app/MainActivity.java
           mkdir -p android/app/src/main/java/com/parawolf/app
           cp android-native/OverlayService.kt android/app/src/main/java/com/parawolf/app/
@@ -73,7 +81,7 @@ jobs:
         run: npx cap sync android
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: ./gradlew :app:compileDebugKotlin assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
