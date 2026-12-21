@@ -21,14 +21,8 @@ async function syncCapture(){
     $('#screenStart').disabled=state.active || waiting;
     $('#screenStop').disabled=!state.active && !waiting && !state.overlayAllowed;
     $('#returnGame').hidden=!state.active;
-    if(!waiting) share(state.error || (state.active?'Захват включён. Открой игру и нажми лупу, чтобы распознать экран.': 'Демонстрация не запущена.'));
-    const frame=await p.takeSnapshot();
-    if(frame.error) share(frame.error);
-    if(frame.image){
-      $('#preview').src=frame.image; $('#preview').hidden=false;
-      $('#photo').value=''; $('#recognize').disabled=true;
-      await recognizeImage(frame.image,true);
-    }
+    if(!waiting) share(state.error || (state.active?'Захват включён. Открой игру, нажми лупу и выдели только поле с буквами.': 'Демонстрация не запущена.'));
+
   } catch(e) { share(e.message || 'Ошибка Android-плагина'); }
   finally { polling=false; }
 }
@@ -38,7 +32,9 @@ $('#overlayEnable').onclick=async()=>{try{
 }catch(e){share(e.message||'Не удалось включить окно.');}};
 $('#screenStart').onclick=async()=>{if(waiting)return;waiting=true;$('#screenStart').disabled=true;try{
   const p=nativeOverlay(); if(!p)throw new Error(nativeUnavailable());
-  share('Ожидаю подтверждение Android…'); await p.startScreenCapture();
+  const words=[...new Set($('#words').value.split(/[\s,;]+/).map(normalize).filter(Boolean))];
+  if(!words.length)throw new Error('Введи слова из задания в поле ниже.');
+  share('Ожидаю подтверждение Android…'); await p.startScreenCapture({words});
   share('Запуск захвата…');
 }catch(e){share(e.message||'Демонстрация не запущена.');}finally{waiting=false;$('#screenStart').disabled=false;setTimeout(syncCapture,1200);}};
 $('#screenStop').onclick=async()=>{try{

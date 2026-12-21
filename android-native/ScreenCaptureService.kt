@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -31,6 +32,11 @@ class ScreenCaptureService : Service() {
         @Volatile private var pendingImage: String? = null
         @Volatile private var snapshotError = ""
         fun takeSnapshot(): String? = pendingImage.also { pendingImage = null }
+        fun requestRegion(rect: Rect, screenWidth: Int, screenHeight: Int, done: (Bitmap?, String?) -> Unit) {
+            val service = instance
+            if (service == null || !active) { done(null, "Захват не активен"); return }
+            service.regionFrame(rect, screenWidth, screenHeight, done)
+        }
         fun takeSnapshotError(): String = snapshotError.also { snapshotError = "" }
         fun clearSnapshot() { pendingImage = null; snapshotError = "" }
         // Called only by an explicit tap on the visible floating control.
@@ -47,8 +53,15 @@ class ScreenCaptureService : Service() {
     private var reader: ImageReader? = null
     private var density = 0
     private var frameRequest: (() -> Unit)? = null
+    private var regionRequest: ((Image?) -> Unit)? = null
     private var latest: Image? = null
     private val capture = Runnable {
+        regionRequest?.let { request ->
+            regionRequest = null
+            handler.removeCallbacks(timeout)
+            request(latest)
+            return@Runnable
+        }
         if (frameRequest != null) {
             val image = latest
             if (image != null) {
@@ -59,6 +72,7 @@ class ScreenCaptureService : Service() {
         }
     }
     private val timeout = Runnable {
+        regionRequest?.let { request -> regionRequest = null; request(null) }
         if (frameRequest != null) {
             snapshotError = "Не удалось получить кадр. Проверь выбранный экран и повтори."
             finishRequest()
@@ -96,7 +110,7 @@ class ScreenCaptureService : Service() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
             val notification = builder.setContentTitle("ParaWolf")
-                .setContentText("Захват включён. Нажми лупу для одного снимка.")
+                .setContentText("Захват включён. Нажми лупу и выдели поле.")
                 .setSmallIcon(android.R.drawable.ic_menu_view).setOngoing(true)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Остановить", stop).build()
             if (Build.VERSION.SDK_INT >= 29) startForeground(42, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
@@ -158,8 +172,39 @@ class ScreenCaptureService : Service() {
         } finally { padded.recycle() }
     }
 
+    private fun regionFrame(rect: Rect, screenWidth: Int, screenHeight: Int, done: (Bitmap?, String?) -> Unit) {
+        if (frameRequest != null || regionRequest != null) { done(null, "Подожди завершения захвата"); return }
+        regionRequest = { image ->
+            if (image == null) done(null, "Кадр недоступен. Повтори попытку.")
+            else {
+                var result: Bitmap? = null
+                var message: String? = null
+                try {
+                    // Full-display MediaProjection is required for exact screen-coordinate mapping.
+                    require(image.width == screenWidth && image.height == screenHeight) {
+                        "Размер захвата изменился. Выбери весь экран и выдели поле заново."
+                    }
+                    val r = Rect(rect)
+                    require(r.intersect(0, 0, image.width, image.height) && r.width() >= 24 && r.height() >= 24) { "Область слишком маленькая" }
+                    val plane = image.planes[0]
+                    val padded = Bitmap.createBitmap(plane.rowStride / plane.pixelStride, image.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        plane.buffer.rewind()
+                        padded.copyPixelsFromBuffer(plane.buffer)
+                        result = Bitmap.createBitmap(padded, r.left, r.top, r.width(), r.height())
+                        if (result === padded) result = padded.copy(Bitmap.Config.ARGB_8888, false)
+                    } finally { padded.recycle() }
+                } catch (e: Exception) { message = e.message ?: "Не удалось получить область" }
+                done(result, message)
+            }
+        }
+        // Wait until selector and all highlight windows have been removed from the capture.
+        handler.postDelayed(capture, 500)
+        handler.postDelayed(timeout, 2500)
+    }
+
     private fun requestFrame(done: () -> Unit) {
-        if (frameRequest != null) return
+        if (frameRequest != null || regionRequest != null) return
         clearSnapshot()
         frameRequest = done
         handler.postDelayed(capture, 350)
@@ -175,6 +220,8 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         active = false; instance = null
+        handler.removeCallbacks(capture); handler.removeCallbacks(timeout)
+        val pendingRegion = regionRequest; regionRequest = null; pendingRegion?.invoke(null)
         clearSnapshot()
         if (frameRequest != null) {
             snapshotError = "Демонстрация остановлена"

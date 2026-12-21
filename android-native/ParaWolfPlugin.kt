@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.media.projection.MediaProjectionManager
+import android.media.projection.MediaProjectionConfig
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.result.ActivityResult
 import com.getcapacitor.*
@@ -27,12 +29,18 @@ class ParaWolfPlugin : Plugin() {
         } catch (e: Exception) { call.reject(e.message ?: "Не удалось открыть окно") }
     }
     @PluginMethod fun startScreenCapture(call: PluginCall) {
+        val words = call.getArray("words")?.toList<String>() ?: emptyList()
+        if (words.isEmpty()) { call.reject("Сначала введи слова, которые нужно найти"); return }
+        context.getSharedPreferences("parawolf", 0).edit().putString("words", words.joinToString(" ")).apply()
         if (ScreenCaptureService.active) { call.resolve(); return }
         if (!Settings.canDrawOverlays(context)) { call.reject("Сначала включи окно поверх игры"); return }
         try {
             startOverlayService()
             val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            startActivityForResult(call, manager.createScreenCaptureIntent(), "screenCaptureResult")
+            val consent = if (Build.VERSION.SDK_INT >= 34)
+                manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            else manager.createScreenCaptureIntent()
+            startActivityForResult(call, consent, "screenCaptureResult")
         } catch (e: Exception) { call.reject(e.message ?: "Не удалось запросить захват") }
     }
     @ActivityCallback private fun screenCaptureResult(call: PluginCall?, result: ActivityResult) {

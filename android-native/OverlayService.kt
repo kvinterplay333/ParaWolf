@@ -3,6 +3,17 @@ package com.parawolf.app
 import android.app.Service
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.view.MotionEvent
+import android.widget.Toast
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.Executors
+import kotlin.math.min
+import kotlin.math.max
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.IBinder
@@ -19,6 +30,11 @@ class OverlayService : Service() {
     private var panel: LinearLayout? = null
     private var panelParams: WindowManager.LayoutParams? = null
     private var capturing = false
+    private var selector: View? = null
+    private var highlights: View? = null
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var destroyed = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,20 +65,149 @@ class OverlayService : Service() {
             setPadding(18, 12, 18, 12)
             setOnClickListener {
                 if (capturing) return@setOnClickListener
-                if (ScreenCaptureService.active) {
-                    capturing = true
-                    removePanel()
-                    bubble?.visibility = View.INVISIBLE
-                    ScreenCaptureService.requestSnapshot {
-                        capturing = false
-                        bubble?.visibility = View.VISIBLE
-                        openApp()
-                    }
-                } else openApp()
+                if (ScreenCaptureService.active) selectRegion() else openApp()
             }
         }
+        v.setOnLongClickListener { removeHighlights(); removePanel(); v.text = "🔎"; true }
         bubble = v
         wm.addView(v, params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END, 12, 90))
+    }
+
+    private fun removeHighlights() {
+        highlights?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        highlights = null
+    }
+
+    private fun removeSelector() {
+        selector?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        selector = null
+    }
+
+    private fun screenSize(): Pair<Int, Int> {
+        val dm = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(dm)
+        return dm.widthPixels to dm.heightPixels
+    }
+
+    private fun selectRegion() {
+        if (selector != null) return
+        removeHighlights()
+        removePanel()
+        bubble?.visibility = View.INVISIBLE
+        val v = object : View(this) {
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private var x0 = 0f
+            private var y0 = 0f
+            private var x1 = 0f
+            private var y1 = 0f
+            private var drawing = false
+            private val d = resources.displayMetrics.density
+            private fun selection() = RectF(min(x0,x1),min(y0,y1),max(x0,x1),max(y0,y1))
+            override fun onDraw(canvas: Canvas) {
+                val r = selection()
+                paint.style = Paint.Style.FILL
+                paint.color = 0x66000000
+                if (!drawing) canvas.drawColor(paint.color) else {
+                    canvas.drawRect(0f,0f,width.toFloat(),r.top,paint)
+                    canvas.drawRect(0f,r.bottom,width.toFloat(),height.toFloat(),paint)
+                    canvas.drawRect(0f,r.top,r.left,r.bottom,paint)
+                    canvas.drawRect(r.right,r.top,width.toFloat(),r.bottom,paint)
+                    paint.color = 0xff6ee7b7.toInt(); paint.style = Paint.Style.STROKE; paint.strokeWidth = 3*d
+                    canvas.drawRect(r,paint); paint.style = Paint.Style.FILL
+                }
+                paint.color = 0xdd10182b.toInt()
+                canvas.drawRect(0f,0f,width.toFloat(),64*d,paint)
+                paint.color = Color.WHITE; paint.textSize = 14*d
+                canvas.drawText("Обведи поле с буквами",12*d,24*d,paint)
+                paint.textSize = 13*d
+                canvas.drawText("Веди от угла до угла",12*d,46*d,paint)
+                paint.color = 0xfffca5a5.toInt(); canvas.drawText("Отмена ×",width-83*d,24*d,paint)
+            }
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        if (event.y < 64*d && event.x > width-90*d) { removeSelector(); bubble?.visibility = View.VISIBLE; return true }
+                        x0=event.x; y0=event.y; x1=x0; y1=y0; drawing=true; invalidate(); return true
+                    }
+                    MotionEvent.ACTION_MOVE -> { x1=event.x; y1=event.y; invalidate(); return true }
+                    MotionEvent.ACTION_UP -> {
+                        x1=event.x; y1=event.y
+                        val r=selection()
+                        if (r.width()<32*d || r.height()<32*d) { drawing=false; invalidate(); return true }
+                        val loc=IntArray(2); getLocationOnScreen(loc)
+                        val area=Rect((r.left+loc[0]).toInt(),(r.top+loc[1]).toInt(),(r.right+loc[0]).toInt(),(r.bottom+loc[1]).toInt())
+                        val (sw,sh)=screenSize()
+                        removeSelector()
+                        analyze(area,sw,sh)
+                        return true
+                    }
+                    MotionEvent.ACTION_CANCEL -> { removeSelector(); bubble?.visibility = View.VISIBLE; return true }
+                }
+                return true
+            }
+        }
+        try {
+            wm.addView(v, params(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, Gravity.TOP or Gravity.LEFT, 0, 0))
+            selector=v
+        } catch (_: Exception) { bubble?.visibility = View.VISIBLE; Toast.makeText(this,"Не удалось открыть выделение",Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun analyze(area: Rect, sw: Int, sh: Int) {
+        val words = getSharedPreferences("parawolf",0).getString("words","").orEmpty().split(Regex("[\\s,;]+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) { bubble?.visibility=View.VISIBLE; status("Введи слова в ParaWolf"); return }
+        capturing=true
+        ScreenCaptureService.requestRegion(area, sw, sh) { bitmap, error ->
+            if (destroyed) { bitmap?.recycle(); return@requestRegion }
+            if (bitmap == null) { capturing=false; bubble?.visibility=View.VISIBLE; status(error ?: "Нет кадра"); return@requestRegion }
+            bubble?.text="OCR…"; bubble?.visibility=View.VISIBLE
+            worker.execute {
+                val result = runCatching { RegionSolver.solve(applicationContext, bitmap, words) }
+                bitmap.recycle()
+                main.post {
+                    if (destroyed || !ScreenCaptureService.active) return@post
+                    capturing=false
+                    result.onSuccess { found ->
+                        if (screenSize() != (sw to sh)) { status("Экран повернулся. Выдели поле снова."); return@onSuccess }
+                        drawMatches(area,found)
+                        status("Найдено "+found.matches.size+" из "+words.distinct().size)
+                    }.onFailure { status(it.message ?: "Не удалось распознать область") }
+                }
+            }
+        }
+    }
+
+    private fun status(message: String) {
+        bubble?.text="🔎"
+        bubble?.visibility=View.VISIBLE
+        Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+    }
+
+    private fun drawMatches(area: Rect, result: RegionSolver.Result) {
+        if (result.matches.isEmpty()) return
+        removeHighlights()
+        val colors=intArrayOf(0xff32d583.toInt(),0xff60a5fa.toInt(),0xfffbbf24.toInt(),0xffe879f9.toInt(),0xfffb7185.toInt())
+        val v=object : View(this) {
+            private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+            override fun onDraw(canvas: Canvas) {
+                val pos=IntArray(2); getLocationOnScreen(pos)
+                canvas.save(); canvas.translate((area.left-pos[0]).toFloat(),(area.top-pos[1]).toFloat())
+                for ((i, match) in result.matches.withIndex()) {
+                    val color=colors[i % colors.size]; paint.color=color; paint.alpha=140
+                    paint.style=Paint.Style.STROKE; paint.strokeCap=Paint.Cap.ROUND
+                    paint.strokeWidth=match.cells.minOf { it.height() }.toFloat()*.85f
+                    val first=match.cells.first(); val last=match.cells.last()
+                    canvas.drawLine(first.exactCenterX(), first.exactCenterY(),last.exactCenterX(),last.exactCenterY(),paint)
+                    paint.alpha=255; paint.strokeWidth=3f
+                    for (box in match.cells) canvas.drawRoundRect(RectF(box),5f,5f,paint)
+                }
+                canvas.restore()
+            }
+        }
+        val lp=params(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT,Gravity.TOP or Gravity.LEFT,0,0)
+        lp.flags=lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        lp.alpha=.68f
+        try { wm.addView(v,lp); highlights=v } catch (_: Exception) { status("Не удалось создать подсветку") }
     }
 
     private fun openApp() {
@@ -112,6 +257,8 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed=true
+        removeSelector(); removeHighlights(); worker.shutdown()
         removePanel()
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         bubble = null
