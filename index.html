@@ -4,7 +4,7 @@
 <header><div class="brand"><div class="logo">🐺</div><div><h1>ParaWolf</h1><p>Решатель филвордов</p></div></div><button id="overlayEnable" class="secondary">Включить окно поверх игры</button></header>
 <section class="panel">
 <h2>Демонстрация экрана</h2>
-<p class="hint">Введи слова из задания, включи окно поверх игры и нажми «Начать». После разрешения Android открой игру, нажми лупу и пальцем обведи только сетку букв. Ответы подсветятся прямо в игре. Долгое нажатие лупы скрывает подсветку.</p>
+<p class="hint">Оставь список слов пустым для автоматического поиска по словарям или введи слова вручную. Включи окно поверх игры и нажми «Начать». После разрешения Android открой игру, нажми лупу и обведи сетку букв. Найденные слова подсветятся прямо в игре.</p>
 <div class="actions"><button id="screenStart" class="primary">Начать</button><button id="screenStop" class="secondary">Остановить</button></div>
 <button id="returnGame" class="secondary full" hidden>Вернуться к игре</button>
 <div id="shareStatus" class="status" aria-live="polite">Демонстрация не запущена.</div>
@@ -18,10 +18,10 @@
 <section class="panel">
 <h2>2. Проверь распознанную сетку</h2><p class="hint">Одна строка — одна строка филворда. Если OCR ошибся, поправь буквы вручную.</p>
 <textarea id="grid" rows="7" spellcheck="false" autocapitalize="characters" placeholder="К О Т Д О М&#10;А Р Е К А С&#10;Л И С А Т Ь"></textarea>
-<label class="field-title" for="words">Слова, которые нужно найти</label><p class="hint">Введи слова из задания через пробел или запятую.</p>
+<label class="field-title" for="words">Слова, которые нужно найти (необязательно)</label><p class="hint">Введи слова вручную через пробел или запятую. Оставь поле пустым, чтобы найти слова автоматически.</p>
 <textarea id="words" rows="3" placeholder="КОТ, ДОМ, РЕКА, ЛИСА"></textarea>
 <div class="tabs"><button class="tab active" data-mode="mark">Обвести ответы</button><button class="tab" data-mode="list">Только список</button></div>
-<div class="actions"><button id="solve" class="primary">Найти слова</button><button id="sample" class="secondary">Пример</button></div><div id="status" class="status" aria-live="polite">После проверки сетки нажми «Найти слова».</div>
+<div class="actions"><button id="solve" class="primary">Найти слова</button><button id="sample" class="secondary">Пример</button></div><button id="autoSolve" class="secondary full">Автопоиск по словарю</button><div id="status" class="status" aria-live="polite">После проверки сетки нажми «Найти слова».</div>
 </section>
 <section class="panel results"><div class="result-head"><h2>Результат</h2><span id="count" class="count">0 найдено</span></div><div id="board" class="board-wrap"><div class="empty">Здесь появится решённый филворд</div></div><div id="found" class="found"></div><button id="copy" class="secondary full" hidden>Скопировать найденные слова</button></section>
 <footer>ParaWolf · Для Android · Данные фото не отправляются на сервер</footer></main>
