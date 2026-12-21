@@ -57,7 +57,7 @@ jobs:
           grep -q 'kotlin-gradle-plugin' android/build.gradle
           printf '\nandroid { kotlinOptions { jvmTarget = "17" }; compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 } }\n' >> android/app/build.gradle
           printf '\nallprojects { repositories { maven { url "https://jitpack.io" } } }\n' >> android/build.gradle
-          printf '\ndependencies { implementation "com.github.adaptech-cz.Tesseract4Android:tesseract4android:4.9.0" }\n' >> android/app/build.gradle
+          printf '\ndependencies { implementation "com.github.adaptech-cz.Tesseract4Android:tesseract4android:4.8.0" }\n' >> android/app/build.gradle
           mkdir -p android/app/src/main/assets/tessdata
           for lang in rus eng; do
             curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/${lang}.traineddata" -o android/app/src/main/assets/tessdata/${lang}.traineddata
