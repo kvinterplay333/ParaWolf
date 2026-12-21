@@ -38,12 +38,17 @@ jobs:
         run: npm install
       - name: Prepare web assets
         run: |
+          node --check app.js
           mkdir -p www
           cp index.html app.js style.css manifest.json sw.js icon.svg www/
       - name: Generate Android project
         run: npx cap add android
       - name: Install ParaWolf native overlay
         run: |
+          # Capacitor generates a Java project; enable Kotlin and remove duplicate activity.
+          sed -i '/apply plugin: .com.android.application./a apply plugin: "org.jetbrains.kotlin.android"' android/app/build.gradle
+          sed -i '/classpath .*com.android.tools.build:gradle/a\        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22"' android/build.gradle
+          rm -f android/app/src/main/java/com/parawolf/app/MainActivity.java
           mkdir -p android/app/src/main/java/com/parawolf/app
           cp android-native/OverlayService.kt android/app/src/main/java/com/parawolf/app/
           cp android-native/ScreenCaptureService.kt android/app/src/main/java/com/parawolf/app/
