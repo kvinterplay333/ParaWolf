@@ -155,24 +155,27 @@ class OverlayService : Service() {
 
     private fun analyze(area: Rect, sw: Int, sh: Int) {
         val prefs = getSharedPreferences("parawolf",0)
-        val words = prefs.getString("words","").orEmpty().split(Regex("[\\s,;]+")).filter { it.isNotBlank() }
-        val autoWords = prefs.getBoolean("autoWords", false)
-        if (words.isEmpty() && !autoWords) { bubble?.visibility=View.VISIBLE; status("Введи слова или включи автопоиск в ParaWolf"); return }
+        val source=prefs.getString("source","builtin") ?: "builtin"
+        val turns=prefs.getBoolean("turns",true)
+        val rows=prefs.getInt("rows",0); val cols=prefs.getInt("cols",0)
+        val minLength=prefs.getInt("minLength",3)
+        val language=prefs.getString("language","ru") ?: "ru"
         capturing=true
         ScreenCaptureService.requestRegion(area, sw, sh) { bitmap, error ->
             if (destroyed) { bitmap?.recycle(); return@requestRegion }
             if (bitmap == null) { capturing=false; bubble?.visibility=View.VISIBLE; status(error ?: "Нет кадра"); return@requestRegion }
             bubble?.text="OCR…"; bubble?.visibility=View.VISIBLE
             worker.execute {
-                val result = runCatching { RegionSolver.solve(applicationContext, bitmap, words, autoWords) }
+                val result = runCatching { RegionSolver.solve(applicationContext, bitmap, source, turns, rows, cols, minLength, language) }
                 bitmap.recycle()
                 main.post {
                     if (destroyed || !ScreenCaptureService.active) return@post
                     capturing=false
                     result.onSuccess { found ->
                         if (screenSize() != (sw to sh)) { status("Экран повернулся. Выдели поле снова."); return@onSuccess }
-                        drawMatches(area,found)
-                        status(if (autoWords && words.isEmpty()) "Автопоиск: найдено "+found.matches.size+" слов" else "Найдено "+found.matches.size+" из "+words.distinct().size)
+                        val shown=drawMatches(area,found)
+                        val message="Буквы: "+found.recognized+"/"+(found.rows*found.columns)+" · слов: "+found.matches.size+" · подсвечено: "+shown + if(found.limited) " (лимит поиска)" else ""
+                        status(message)
                     }.onFailure { status(it.message ?: "Не удалось распознать область") }
                 }
             }
@@ -185,21 +188,25 @@ class OverlayService : Service() {
         Toast.makeText(this,message,Toast.LENGTH_LONG).show()
     }
 
-    private fun drawMatches(area: Rect, result: RegionSolver.Result) {
+    private fun drawMatches(area: Rect, result: RegionSolver.Result): Int {
         removeHighlights()
-        if (result.matches.isEmpty()) return
+        if (result.matches.isEmpty()) return 0
+        // Show non-overlapping longer paths first, to keep a full dictionary legible.
+        val occupied=HashSet<Rect>()
+        val chosen=if(result.matches.size<=15) result.matches else result.matches.filter { match ->
+            if(match.cells.any{it in occupied}) false else {occupied.addAll(match.cells);true}
+        }.take(40)
         val colors=intArrayOf(0xff32d583.toInt(),0xff60a5fa.toInt(),0xfffbbf24.toInt(),0xffe879f9.toInt(),0xfffb7185.toInt())
         val v=object : View(this) {
             private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas: Canvas) {
                 val pos=IntArray(2); getLocationOnScreen(pos)
                 canvas.save(); canvas.translate((area.left-pos[0]).toFloat(),(area.top-pos[1]).toFloat())
-                for ((i, match) in result.matches.withIndex()) {
+                for ((i, match) in chosen.withIndex()) {
                     val color=colors[i % colors.size]; paint.color=color; paint.alpha=140
                     paint.style=Paint.Style.STROKE; paint.strokeCap=Paint.Cap.ROUND
                     paint.strokeWidth=match.cells.minOf { it.height() }.toFloat()*.85f
-                    val first=match.cells.first(); val last=match.cells.last()
-                    canvas.drawLine(first.exactCenterX(), first.exactCenterY(),last.exactCenterX(),last.exactCenterY(),paint)
+                    for((a,b) in match.cells.zipWithNext()) canvas.drawLine(a.exactCenterX(),a.exactCenterY(),b.exactCenterX(),b.exactCenterY(),paint)
                     paint.alpha=255; paint.strokeWidth=3f
                     for (box in match.cells) canvas.drawRoundRect(RectF(box),5f,5f,paint)
                 }
@@ -209,7 +216,8 @@ class OverlayService : Service() {
         val lp=params(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.MATCH_PARENT,Gravity.TOP or Gravity.LEFT,0,0)
         lp.flags=lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         lp.alpha=.68f
-        try { wm.addView(v,lp); highlights=v } catch (_: Exception) { status("Не удалось создать подсветку") }
+        try { wm.addView(v,lp); highlights=v } catch (_: Exception) { status("Не удалось создать подсветку"); return 0 }
+        return chosen.size
     }
 
     private fun openApp() {
@@ -260,7 +268,7 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         destroyed=true
-        removeSelector(); removeHighlights(); worker.shutdown()
+        removeSelector(); removeHighlights(); worker.shutdownNow()
         removePanel()
         bubble?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         bubble = null

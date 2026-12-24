@@ -6,6 +6,7 @@ import android.net.Uri
 import android.media.projection.MediaProjectionManager
 import android.media.projection.MediaProjectionConfig
 import android.os.Build
+import java.io.File
 import android.provider.Settings
 import androidx.activity.result.ActivityResult
 import com.getcapacitor.*
@@ -28,13 +29,49 @@ class ParaWolfPlugin : Plugin() {
             else call.reject("В настройках Android выбери ParaWolf и разреши отображение поверх других приложений")
         } catch (e: Exception) { call.reject(e.message ?: "Не удалось открыть окно") }
     }
+    // Large dictionaries are streamed to private files in bounded bridge calls, not Intents/preferences.
+    @PluginMethod fun saveWordsChunk(call: PluginCall) {
+        try {
+            val kind=call.getString("kind") ?: "custom"
+            require(kind=="custom" || kind=="pasted")
+            val text=call.getString("text") ?: ""
+            require(text.length<=32768) { "Слишком большой блок словаря" }
+            val temp=File(context.filesDir,"$kind-words.tmp")
+            val target=File(context.filesDir,"$kind-words.txt")
+            if(call.getBoolean("first") == true) temp.writeText("",Charsets.UTF_8)
+            require(temp.exists()) { "Начни загрузку заново" }
+            require(temp.length()+text.toByteArray(Charsets.UTF_8).size<=32L*1024*1024) { "Словарь больше 32 МБ" }
+            temp.appendText(text,Charsets.UTF_8)
+            if(call.getBoolean("last") == true) {
+                require(temp.length()>0) { "Словарь пуст" }
+                // POSIX rename replaces the existing file atomically within the same directory.
+                check(temp.renameTo(target)) { "Не удалось сохранить словарь" }
+            }
+            call.resolve()
+        } catch(e:Exception) { call.reject(e.message ?: "Не удалось сохранить словарь") }
+    }
+    @PluginMethod fun dictionaryInfo(call: PluginCall) {
+        val file=File(context.filesDir,"custom-words.txt")
+        call.resolve(JSObject().apply{put("size",if(file.isFile) file.length() else 0L)})
+    }
+    @PluginMethod fun clearDictionary(call: PluginCall) {
+        File(context.filesDir,"custom-words.txt").delete()
+        call.resolve()
+    }
     @PluginMethod fun startScreenCapture(call: PluginCall) {
-        val words = call.getArray("words")?.toList<String>() ?: emptyList()
-        val autoWords = call.getBoolean("autoWords") ?: false
-        if (words.isEmpty() && !autoWords) { call.reject("Введи слова или включи автопоиск по словарю"); return }
-        context.getSharedPreferences("parawolf", 0).edit()
-            .putString("words", words.joinToString(" "))
-            .putBoolean("autoWords", autoWords)
+        val source=call.getString("source") ?: "builtin"
+        if(source !in listOf("builtin","custom","pasted")) {call.reject("Неизвестный словарь");return}
+        if(source!="builtin" && !File(context.filesDir,"$source-words.txt").isFile) {call.reject("Словарь не загружен");return}
+        val rows=call.getInt("rows") ?: 0
+        val cols=call.getInt("cols") ?: 0
+        if(!((rows==0 && cols==0)||(rows in 2..25 && cols in 2..25))) {call.reject("Укажи обе стороны сетки (2–25) или оставь пустыми");return}
+        context.getSharedPreferences("parawolf",0).edit()
+            .remove("words").remove("autoWords")
+            .putString("source",source)
+            .putBoolean("turns",call.getBoolean("turns") ?: true)
+            .putInt("rows",rows).putInt("cols",cols)
+            .putInt("minLength",(call.getInt("minLength") ?: 3).coerceIn(2,15))
+            .putString("language",if(call.getString("language")=="en") "en" else "ru")
             .apply()
         if (ScreenCaptureService.active) { call.resolve(); return }
         if (!Settings.canDrawOverlays(context)) { call.reject("Сначала включи окно поверх игры"); return }
@@ -84,7 +121,7 @@ class ParaWolfPlugin : Plugin() {
     }
     @PluginMethod fun showWords(call: PluginCall) {
         if (!Settings.canDrawOverlays(context)) { call.reject("Сначала разреши отображение поверх других приложений"); return }
-        val words = call.getArray("words")?.toList<String>() ?: emptyList()
+        val words = (call.getArray("words")?.toList<String>() ?: emptyList()).take(30)
         try {
             context.startService(Intent(context, OverlayService::class.java).apply {
                 action = "SHOW_WORDS"; putStringArrayListExtra("words", ArrayList(words))

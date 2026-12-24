@@ -18,11 +18,23 @@
 <section class="panel">
 <h2>2. Проверь распознанную сетку</h2><p class="hint">Одна строка — одна строка филворда. Если OCR ошибся, поправь буквы вручную.</p>
 <textarea id="grid" rows="7" spellcheck="false" autocapitalize="characters" placeholder="К О Т Д О М&#10;А Р Е К А С&#10;Л И С А Т Ь"></textarea>
-<label class="field-title" for="words">Слова, которые нужно найти (необязательно)</label><p class="hint">Введи слова вручную через пробел или запятую. Оставь поле пустым, чтобы найти слова автоматически.</p>
+<label class="field-title" for="words">Слова, которые нужно найти (необязательно)</label><p class="hint">Введи конкретные слова или большой словарь через пробел/запятую/перенос строки. Если поле пустое, используется импортированный TXT или встроенный словарь.</p>
 <textarea id="words" rows="3" placeholder="КОТ, ДОМ, РЕКА, ЛИСА"></textarea>
+<label class="field-title" for="dictionary">Словарь TXT (UTF-8, до 32 МБ)</label>
+<input id="dictionary" type="file" accept=".txt,text/plain">
+<button id="clearDictionary" class="secondary full" hidden>Удалить импортированный словарь</button>
+<div id="dictionaryStatus" class="status">Встроенный словарь доступен без интернета в APK.</div>
+<label class="field-title" for="searchMode">Направление поиска</label>
+<select id="searchMode"><option value="turns">Филворд: повороты вверх, вниз, влево, вправо</option><option value="straight">Прямые линии: 8 направлений</option></select>
+<label class="field-title" for="language">Язык поля</label>
+<select id="language"><option value="ru">Русский</option><option value="en">Английский</option></select>
+<label class="field-title" for="minLength">Минимум букв в слове</label>
+<select id="minLength"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option></select>
+<p class="hint">Для точного OCR укажи количество строк и столбцов, если автоматическое определение ошибается. Выделяй поле от края до края.</p>
+<div class="actions"><input id="rows" type="number" min="2" max="25" placeholder="Строки, авто" aria-label="Строки"><input id="cols" type="number" min="2" max="25" placeholder="Столбцы, авто" aria-label="Столбцы"></div>
 <div class="tabs"><button class="tab active" data-mode="mark">Обвести ответы</button><button class="tab" data-mode="list">Только список</button></div>
 <div class="actions"><button id="solve" class="primary">Найти слова</button><button id="sample" class="secondary">Пример</button></div><button id="autoSolve" class="secondary full">Автопоиск по словарю</button><div id="status" class="status" aria-live="polite">После проверки сетки нажми «Найти слова».</div>
 </section>
 <section class="panel results"><div class="result-head"><h2>Результат</h2><span id="count" class="count">0 найдено</span></div><div id="board" class="board-wrap"><div class="empty">Здесь появится решённый филворд</div></div><div id="found" class="found"></div><button id="copy" class="secondary full" hidden>Скопировать найденные слова</button></section>
 <footer>ParaWolf · Для Android · Данные фото не отправляются на сервер</footer></main>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="./app.js"></script><script>if('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js');</script></body></html>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="./word-search.js"></script><script src="./app.js"></script><script>if('serviceWorker' in navigator && !window.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js');</script></body></html>

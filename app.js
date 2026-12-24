@@ -10,7 +10,7 @@ function nativeUnavailable(){
   return 'Системный запрос Android недоступен в версии сайта/PWA. Нужен установленный APK ParaWolf с нативным Android-плагином.';
 }
 const share = message => { $('#shareStatus').textContent = message; };
-let busy=false, polling=false, waiting=false, workerPromise=null;
+let busy=false, polling=false, waiting=false, workerPromise=null, importedText='', importedSize=0, importing=false;
 async function syncCapture(){
   if(polling || busy || document.hidden) return;
   const p=nativeOverlay();
@@ -30,12 +30,40 @@ $('#overlayEnable').onclick=async()=>{try{
   const p=nativeOverlay(); if(!p) throw new Error(nativeUnavailable());
   await p.enableOverlay(); share('Окно включено. Нажми «Начать».');
 }catch(e){share(e.message||'Не удалось включить окно.');}};
-$('#screenStart').onclick=async()=>{if(waiting)return;waiting=true;$('#screenStart').disabled=true;try{
-  const p=nativeOverlay(); if(!p)throw new Error(nativeUnavailable());
-  const words=[...new Set($('#words').value.split(/[\s,;]+/).map(normalize).filter(Boolean))];
-  const autoWords=words.length===0;
-  share(autoWords?'Автопоиск включён: проверяю сетку по словарям…':'Ожидаю подтверждение Android…');
-  await p.startScreenCapture({words,autoWords});
+const options=()=>({turns:$('#searchMode').value!=='straight',language:$('#language').value,minLength:Number($('#minLength').value)||3,rows:Number($('#rows').value)||0,cols:Number($('#cols').value)||0});
+async function streamDictionary(p,text,kind){
+  if(!text.trim())throw new Error('Словарь пуст');
+  if(new Blob([text]).size>32*1024*1024)throw new Error('Словарь больше 32 МБ');
+  for(let offset=0;offset<text.length;){
+    let end=Math.min(offset+32000,text.length);
+    if(end<text.length&&/[\uD800-\uDBFF]/.test(text[end-1]))end--;
+    await p.saveWordsChunk({kind,text:text.slice(offset,end),first:offset===0,last:end===text.length});
+    offset=end;
+    $('#dictionaryStatus').textContent='Сохранение словаря: '+Math.round(offset/text.length*100)+'%';
+  }
+}
+function dictionaryLabel(message){$('#dictionaryStatus').textContent=message;$('#clearDictionary').hidden=!importedSize;}
+$('#dictionary').onchange=async()=>{const file=$('#dictionary').files[0];if(!file)return;importing=true;$('#dictionary').disabled=true;
+  try{
+    if(file.size>32*1024*1024)throw new Error('Максимальный размер — 32 МБ');
+    const text=await file.text();if(!text.trim())throw new Error('Файл пуст');
+    const p=nativeOverlay();if(p)await streamDictionary(p,text,'custom');
+    importedText=text;importedSize=file.size;$('#words').value='';
+    dictionaryLabel('Импортирован '+file.name+' ('+Math.round(file.size/1024)+' КБ).');
+  }catch(e){dictionaryLabel(e.message||'Не удалось импортировать TXT');}
+  finally{importing=false;$('#dictionary').disabled=false;$('#dictionary').value='';}
+};
+$('#clearDictionary').onclick=async()=>{if(importing||waiting)return;try{await nativeOverlay()?.clearDictionary();importedText='';importedSize=0;dictionaryLabel('Используется встроенный словарь.');}catch(e){dictionaryLabel(e.message)}};
+window.addEventListener('DOMContentLoaded',async()=>{try{const info=await nativeOverlay()?.dictionaryInfo();if(info?.size){importedSize=info.size;dictionaryLabel('TXT сохранён на устройстве ('+Math.round(info.size/1024)+' КБ).');}}catch(e){}});
+$('#screenStart').onclick=async()=>{if(waiting||importing)return;waiting=true;$('#screenStart').disabled=true;try{
+  const p=nativeOverlay();if(!p)throw new Error(nativeUnavailable());
+  const config=options();
+  if(!((config.rows===0&&config.cols===0)||(Number.isInteger(config.rows)&&Number.isInteger(config.cols)&&config.rows>=2&&config.rows<=25&&config.cols>=2&&config.cols<=25)))throw new Error('Укажи обе стороны сетки (2–25) или оставь пустыми.');
+  let source='builtin';
+  const pasted=$('#words').value;
+  if(pasted.trim()){source='pasted';share('Сохраняю список в файл…');await streamDictionary(p,pasted,'pasted');}
+  else if(importedSize)source='custom';
+  share('Ожидаю подтверждение Android…');await p.startScreenCapture({...config,source});
   share('Запуск захвата…');
 }catch(e){share(e.message||'Демонстрация не запущена.');}finally{waiting=false;$('#screenStart').disabled=false;setTimeout(syncCapture,1200);}};
 $('#screenStop').onclick=async()=>{try{
@@ -91,88 +119,36 @@ async function recognizeImage(image,fromScreen=false){
 }
 $('#recognize').onclick=()=>{const file=$('#photo').files[0];if(file)recognizeImage(file);};
 $('#sample').onclick=()=>{$('#grid').value='КОТДОМ\nАРЕКАС\nЛИСАТЬ\nМОРЕНО\nСОНДУБ';$('#words').value='КОТ, ДОМ, РЕКА, ЛИСА, МОРЕ, СОН, ДУБ';$('#status').textContent='Пример загружен. Нажми «Найти слова».'};
-const dictionaryCache = new Map();
+const dictionaryCache=new Map();
 async function loadDictionary(language){
   if(!dictionaryCache.has(language)){
-    const pending=fetch('./wordlists/'+language+'.txt').then(response=>{
-      if(!response.ok)throw new Error('Не удалось загрузить словарь '+language.toUpperCase()+'.');
-      return response.text();
-    }).then(text=>new Set(text.split(/\r?\n/).map(normalize).filter(word=>word.length>=3)));
-    dictionaryCache.set(language,pending);
-    pending.catch(()=>{if(dictionaryCache.get(language)===pending)dictionaryCache.delete(language);});
+    const pending=fetch('./wordlists/'+language+'.txt').then(response=>{if(!response.ok)throw new Error('Не удалось загрузить словарь.');return response.text()});
+    dictionaryCache.set(language,pending);pending.catch(()=>dictionaryCache.delete(language));
   }
   return dictionaryCache.get(language);
 }
-function gridError(grid){
-  if(!grid.length)return 'Добавь буквы сетки.';
-  const width=grid[0].length;
-  if(!width || grid.some(row=>row.length!==width))return 'В строках разное число букв. Исправь сетку: в каждой строке должно быть одинаковое количество.';
-  return '';
-}
-function findDictionaryMatches(grid,wordSet){
-  const h=grid.length,w=grid[0].length,maxLength=Math.max(h,w);
-  const dirs=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
-  const matches=new Map();
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(const [dy,dx] of dirs){
-    let candidate='';
-    const cells=[];
-    for(let i=0;i<maxLength;i++){
-      const yy=y+dy*i,xx=x+dx*i;
-      if(yy<0||yy>=h||xx<0||xx>=w)break;
-      candidate+=grid[yy][xx];
-      cells.push([yy,xx]);
-      if(candidate.length>=3&&wordSet.has(candidate)&&!matches.has(candidate)){
-        matches.set(candidate,{word:candidate,cells:cells.slice()});
-      }
-    }
-  }
-  return [...matches.values()].sort((a,b)=>b.word.length-a.word.length||a.word.localeCompare(b.word));
-}
-function solve(){
-  const grid=parseGrid($('#grid').value),words=$('#words').value.split(/[\s,;]+/).map(normalize).filter(Boolean);
-  const error=gridError(grid);
-  if(error){$('#status').textContent=error;return}
-  if(!words.length){$('#status').textContent='Введи слова вручную или нажми «Автопоиск по словарю».';return}
-  const h=grid.length,w=grid[0].length,dirs=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]],found=[];
-  for(const word of [...new Set(words)]){
-    let match=null;
-    outer:for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(const [dy,dx] of dirs){
-      const cells=[];
-      for(let i=0;i<word.length;i++){
-        const yy=y+dy*i,xx=x+dx*i;
-        if(yy<0||yy>=h||xx<0||xx>=w||grid[yy][xx]!==word[i])break;
-        cells.push([yy,xx]);
-        if(i===word.length-1){match={word,cells};break outer}
-      }
-    }
-    found.push(match||{word,cells:null});
-  }
-  lastFound=found;render(found,grid);
-  const overlay=nativeOverlay();
-  if(overlay)overlay.showWords({words:found.filter(x=>x.cells).map(x=>x.word)}).catch(e=>{share(e.message||'Не удалось вывести ответы поверх игры.');});
-  $('#status').textContent='Поиск завершён. Найдено '+found.filter(x=>x.cells).length+' из '+found.length+' слов.';
-}
-async function autoSolve(){
+function gridError(grid){if(!grid.length)return 'Добавь буквы сетки.';if(!grid[0].length||grid.some(row=>row.length!==grid[0].length))return 'В строках разное число букв.';if(grid.length>40||grid[0].length>40)return 'Слишком большая сетка.';return ''}
+async function searchGrid(forceBuiltin=false){
   const grid=parseGrid($('#grid').value),error=gridError(grid);
   if(error){$('#status').textContent=error;return}
-  const flat=grid.map(row=>row.join('')).join('');
-  const languages=[];
-  if(/[А-Я]/.test(flat))languages.push('ru');
-  if(/[A-Z]/.test(flat))languages.push('en');
-  if(!languages.length){$('#status').textContent='В сетке не найдены русские или английские буквы.';return}
-  const button=$('#autoSolve');button.disabled=true;
-  $('#status').textContent='Загружаю словари. При первом запуске нужен интернет…';
+  if(busy||importing||waiting)return;
+  busy=true;$('#solve').disabled=true;$('#autoSolve').disabled=true;
+  $('#status').textContent='Проверяю словарь и поле…';
   try{
-    const dictionaries=await Promise.all(languages.map(loadDictionary));
-    const words=new Set();
-    dictionaries.forEach(dictionary=>dictionary.forEach(word=>words.add(word)));
-    const found=findDictionaryMatches(grid,words);
-    lastFound=found;render(found,grid);
-    const overlay=nativeOverlay();
-    if(overlay)overlay.showWords({words:found.map(x=>x.word)}).catch(e=>{share(e.message||'Не удалось вывести ответы поверх игры.');});
-    $('#status').textContent='Автопоиск завершён. Найдено '+found.length+' слов по словарю ('+words.size.toLocaleString('ru-RU')+' слов в загруженном словаре).';
-  }catch(e){$('#status').textContent=e.message||'Не удалось выполнить автопоиск.'}
-  finally{button.disabled=false}
+    const config=options();
+    let dictionary=forceBuiltin?'':$('#words').value.trim();
+    if(!dictionary&&!forceBuiltin&&importedSize){if(!importedText)throw new Error('Для поиска по фото выбери TXT заново; захват экрана использует уже сохранённый файл.');dictionary=importedText;}
+    if(!dictionary)dictionary=await loadDictionary(config.language);
+    // Yield to update the status before starting bounded synchronous search.
+    await new Promise(resolve=>setTimeout(resolve,30));
+    const result=WordSearch.search(grid,WordSearch.tokens(dictionary),config);
+    lastFound=result.hits;render(lastFound,grid);
+    const overlay=nativeOverlay();if(overlay&&lastFound.length)overlay.showWords({words:lastFound.slice(0,12).map(x=>x.word)}).catch(e=>share(e.message));
+    $('#status').textContent='Найдено '+lastFound.length+' слов. Подходящих словарных кандидатов: '+result.dictionarySize.toLocaleString('ru-RU')+(result.limited?' (достигнут лимит поиска; показан частичный результат).':'.');
+  }catch(e){$('#status').textContent=e.message||'Не удалось выполнить поиск.'}
+  finally{busy=false;$('#solve').disabled=false;$('#autoSolve').disabled=false;}
 }
-function render(found,grid){if(!grid)grid=parseGrid($('#grid').value);const hits=new Set();found.filter(x=>x.cells).forEach(x=>x.cells.forEach(([y,x])=>hits.add(y+','+x)));const board=$('#board');board.innerHTML='';if(!grid.length)return;const w=grid[0].length,el=document.createElement('div');el.className='board';el.style.gridTemplateColumns='repeat('+w+',minmax(0,1fr))';grid.forEach((row,y)=>row.forEach((ch,x)=>{const c=document.createElement('div');c.className='cell'+(mode==='mark'&&hits.has(y+','+x)?' hit':'');c.textContent=ch;el.append(c)}));board.append(el);const yes=found.filter(x=>x.cells),no=found.filter(x=>!x.cells);$('#count').textContent=yes.length+' из '+found.length+' найдено';const list=$('#found');list.innerHTML='';yes.forEach(x=>{const s=document.createElement('span');s.className='word';s.textContent='✓ '+x.word;list.append(s)});no.forEach(x=>{const s=document.createElement('span');s.className='word missing';s.textContent='Не найдено: '+x.word;list.append(s)});$('#copy').hidden=!yes.length}
+function solve(){return searchGrid(false)}
+function autoSolve(){return searchGrid(false)}
+function render(found,grid){if(!grid)grid=parseGrid($('#grid').value);const hits=new Set();found.filter(x=>x.cells).forEach(x=>x.cells.forEach(([y,x])=>hits.add(y+','+x)));const board=$('#board');board.innerHTML='';if(!grid.length)return;const w=grid[0].length,el=document.createElement('div');el.className='board';el.style.gridTemplateColumns='repeat('+w+',minmax(0,1fr))';grid.forEach((row,y)=>row.forEach((ch,x)=>{const c=document.createElement('div');c.className='cell'+(mode==='mark'&&hits.has(y+','+x)?' hit':'');c.textContent=ch;el.append(c)}));board.append(el);const yes=found.filter(x=>x.cells),no=found.filter(x=>!x.cells);$('#count').textContent=yes.length+' из '+found.length+' найдено';const list=$('#found');list.innerHTML='';yes.slice(0,500).forEach(x=>{const s=document.createElement('span');s.className='word';s.textContent='✓ '+x.word;list.append(s)});no.forEach(x=>{const s=document.createElement('span');s.className='word missing';s.textContent='Не найдено: '+x.word;list.append(s)});$('#copy').hidden=!yes.length}
 $('#solve').onclick=solve;$('#autoSolve').onclick=autoSolve;$('#copy').onclick=()=>{const text=lastFound.filter(x=>x.cells).map(x=>x.word).join('\n');navigator.clipboard?.writeText(text).then(()=>$('#status').textContent='Список скопирован.').catch(()=>$('#status').textContent=text)};

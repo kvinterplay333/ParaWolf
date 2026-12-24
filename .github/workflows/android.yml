@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - 'app.js'
+      - 'word-search.js'
+      - 'tests/**'
       - 'wordlists/**'
       - 'index.html'
       - 'style.css'
@@ -40,9 +42,11 @@ jobs:
       - name: Prepare web assets
         run: |
           node --check app.js
+          node --check word-search.js
+          node tests/word-search.test.cjs
           node --check sw.js
           mkdir -p www
-          cp index.html app.js style.css manifest.json sw.js icon.svg www/
+          cp index.html app.js word-search.js style.css manifest.json sw.js icon.svg www/
           mkdir -p www/wordlists
           cp wordlists/ru.txt wordlists/en.txt www/wordlists/
           mkdir -p www/ocr
@@ -69,6 +73,9 @@ jobs:
           done
           rm -f android/app/src/main/java/com/parawolf/app/MainActivity.java
           mkdir -p android/app/src/main/java/com/parawolf/app
+          cp android-native/WordTrie.kt android/app/src/main/java/com/parawolf/app/
+          mkdir -p android/app/src/test/java/com/parawolf/app
+          cp android-native/tests/WordTrieTest.kt android/app/src/test/java/com/parawolf/app/
           cp android-native/RegionSolver.kt android/app/src/main/java/com/parawolf/app/
           cp android-native/OverlayService.kt android/app/src/main/java/com/parawolf/app/
           cp android-native/ScreenCaptureService.kt android/app/src/main/java/com/parawolf/app/
@@ -93,7 +100,7 @@ jobs:
         run: npx cap sync android
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew :app:compileDebugKotlin assembleDebug
+        run: ./gradlew :app:testDebugUnitTest :app:compileDebugKotlin assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
