@@ -67,7 +67,7 @@ object RegionSolver {
             } else {
                 require(seed.size>=6) { "Не удалось определить сетку. Укажи число строк и столбцов в ParaWolf." }
                 val glyph=median(seed.map{it.box.height().toFloat()})
-                val filtered=seed.filter{it.box.height() in glyph*.4f..glyph*2.1f}
+                val filtered=seed.filter{it.box.height().toFloat() in (glyph*.4f)..(glyph*2.1f)}
                 xs=axis(filtered.map{it.x},glyph*.55f,bitmap.width)
                 ys=axis(filtered.map{it.y},glyph*.55f,bitmap.height)
             }
@@ -90,7 +90,7 @@ object RegionSolver {
                     api.setImage(prepared)
                     val char=single(api.getUTF8Text(),alphabet)
                     val confidence=api.meanConfidence()
-                    grid[y][x]=if(char!=null && (confidence>=35 || previous==null)) char else previous ?: '?'
+                    grid[y][x]=if(char!=null && confidence>=35) char else previous ?: if(char!=null && confidence>=25) char else '?'
                 } finally { prepared.recycle() }
             }
             val count=grid.sumOf{row->row.count{it!='?'}}
